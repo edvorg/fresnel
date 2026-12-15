@@ -1,6 +1,5 @@
 //! `cargo xtask install`: builds the release program, makes `Fresnel.app` with its license
-//! files, signs it and puts it into the applications folder. The earlier bundle stays as a
-//! fallback.
+//! files, signs it and puts it into the applications folder, in the place of the earlier one.
 //!
 //! - [`bundle`]: the content of the bundle and its signature.
 //! - [`swap`]: the install by rename. `tool`: a run of a tool of the system.
@@ -10,9 +9,7 @@ pub mod swap;
 mod tool;
 
 use std::io;
-use std::path::Path;
-
-pub use swap::Installed;
+use std::path::{Path, PathBuf};
 
 use crate::notices::Notices;
 use crate::program;
@@ -23,7 +20,7 @@ pub const APPLICATIONS: &str = "/Applications";
 
 /// Runs the install of `version` into `destination`. `root` is the root of the workspace. The
 /// notices come first: a crate with no license text stops the install before the build.
-pub fn run(root: &Path, destination: &Path, version: &Version) -> io::Result<Installed> {
+pub fn run(root: &Path, destination: &Path, version: &Version) -> io::Result<PathBuf> {
     if !cfg!(target_os = "macos") {
         return Err(io::Error::new(io::ErrorKind::Unsupported, "the bundle is for macOS only"));
     }
@@ -52,7 +49,7 @@ fn stage_and_install(
     version: &Version,
     stage: &Path,
     destination: &Path,
-) -> io::Result<Installed> {
+) -> io::Result<PathBuf> {
     let app = bundle::assemble(program, notices, version, stage)?;
     bundle::sign(&app)?;
     swap::install(&app, destination)

@@ -60,7 +60,7 @@ Install [rustup](https://rustup.rs). The file `rust-toolchain.toml` selects the 
 Linux, the UI tests need the package `mesa-vulkan-drivers`. Windows runs no test of a shell script.
 
 ```sh
-cargo xtask install [--to <folder>]   # macOS: Fresnel.app into /Applications, the earlier as .prev
+cargo xtask install [--to <folder>]   # macOS: Fresnel.app into /Applications
 cargo xtask windows --to <folder>     # Windows x64: fresnel.exe with its icon and its version
 cargo test --workspace                # unit tests and UI tests, with no cluster
 FRESNEL_SNAPSHOT_DIR=<folder> cargo test --package fresnel-ui   # also PNG files of the views

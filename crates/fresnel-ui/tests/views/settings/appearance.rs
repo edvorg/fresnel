@@ -1,4 +1,4 @@
-//! The settings that act on the window at once: the theme, the time zone and the form of a
+//! The settings that act on the window at once: the theme, the size, the time zone and the form of a
 //! time of day, the height of a row, the alias and the read-only mark of a cluster, the
 //! cluster groups, and the default and favorite namespaces.
 
@@ -28,6 +28,26 @@ fn the_theme_of_the_file_acts_at_once_and_a_file_with_no_theme_keeps_the_theme_o
     window.state_mut().view = with_config(view(clusters()), "version = 1\n");
     window.run();
     assert_eq!(window.ctx.options(|options| options.theme_preference), egui::ThemePreference::System);
+}
+
+/// Cmd+0 of egui goes to 100 percent, which is smaller than the default of the app.
+#[test]
+fn the_size_of_the_file_acts_at_once_and_cmd_0_goes_back_to_it() {
+    let sized = |text: &str| with_config(view(Vec::new()), &format!("version = 1\n{text}"));
+    let mut window = window(sized(""));
+    let start = window.ctx.zoom_factor();
+    window.state_mut().view = sized("[appearance]\nscale_percent = 150\n");
+    window.run();
+    assert_eq!(window.ctx.zoom_factor(), 1.5);
+    window.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::Minus);
+    window.run();
+    assert_eq!(window.ctx.zoom_factor(), 1.4, "a key changes the size, and the settings leave it");
+    window.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::Num0);
+    window.run();
+    assert_eq!(window.ctx.zoom_factor(), 1.5);
+    window.state_mut().view = sized("");
+    window.run();
+    assert_eq!(window.ctx.zoom_factor(), start, "a file with no size");
 }
 
 #[test]

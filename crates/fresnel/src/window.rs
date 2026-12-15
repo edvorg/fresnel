@@ -7,6 +7,7 @@ use std::sync::Arc;
 
 use eframe::egui;
 use fresnel_core::app::CoreView;
+use fresnel_core::config::Config;
 use fresnel_core::forward::ForwardState;
 use fresnel_ui::{Clock, QuitQuestion, Shell, TerminalFonts};
 
@@ -15,7 +16,7 @@ use crate::nap::NapGuard;
 use crate::{frame, notify, platform};
 
 const TITLE: &str = "Fresnel";
-const SIZE: [f32; 2] = [1280.0, 800.0];
+const SIZE: [f32; 2] = [1440.0, 900.0];
 const SMALLEST_SIZE: [f32; 2] = [640.0, 400.0];
 
 /// Opens the window and runs it to its close. The core starts after the window is open,
@@ -31,6 +32,7 @@ pub(crate) fn run(boot: &Arc<Boot>) -> Result<(), String> {
     let boot = Arc::clone(boot);
     let create = move |creation: &eframe::CreationContext<'_>| {
         let ctx = creation.egui_ctx.clone();
+        ctx.set_zoom_factor(fresnel_ui::scale(&Config::default()));
         let shell = Shell::new(&ctx, Clock::system(), &boot.core().tasks());
         let quit = answer_quit(&boot, &ctx, shell.quit_question());
         let (fonts, problems) = TerminalFonts::of_system();

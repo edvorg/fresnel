@@ -9,7 +9,7 @@
 
 use std::path::{Path, PathBuf};
 
-use xtask::install::{Installed, bundle, swap};
+use xtask::install::{bundle, swap};
 
 /// A new folder for one test, below the test folder of the build. Its drop removes it.
 struct Scratch(PathBuf);
@@ -67,55 +67,38 @@ fn names(folder: &Path) -> Vec<String> {
 }
 
 #[test]
-fn an_install_keeps_the_bundle_before_it_as_the_only_fallback() {
+fn an_install_takes_the_place_of_the_bundle_before_it() {
     let scratch = Scratch::new("swap");
     let applications = scratch.folder("Applications");
-    let fallback = swap::fallback_path(&applications);
 
-    let first = swap::install(&staged(&scratch, "one"), &applications).expect("the first install");
-    assert_eq!(first, Installed { app: applications.join("Fresnel.app"), fallback: None });
-    assert_eq!(names(&applications), ["Fresnel.app"]);
-
-    let app = identity(&first.app);
-    let second = swap::install(&staged(&scratch, "two"), &applications).expect("the second install");
-    assert_eq!(second.fallback.as_deref(), Some(fallback.as_path()));
-    assert_eq!(names(&applications), ["Fresnel.app", "Fresnel.app.prev"]);
-    assert_eq!((mark(&second.app), mark(&fallback)), ("two".to_owned(), "one".to_owned()));
-    assert_eq!(identity(&second.app), app, "a link to the app finds the new version");
-    assert_ne!(identity(&fallback), app, "a link to the app does not find the fallback");
-
-    swap::install(&staged(&scratch, "three"), &applications).expect("the third install");
-    assert_eq!(names(&applications), ["Fresnel.app", "Fresnel.app.prev"], "the older fallback went away");
-    assert_eq!((mark(&applications.join("Fresnel.app")), mark(&fallback)), ("three".to_owned(), "two".to_owned()));
-    assert_eq!(identity(&applications.join("Fresnel.app")), app);
+    let app = swap::install(&staged(&scratch, "one"), &applications).expect("the first install");
+    assert_eq!(app, applications.join("Fresnel.app"));
+    let folder = identity(&app);
+    swap::install(&staged(&scratch, "two"), &applications).expect("the second install");
+    assert_eq!((mark(&app), names(&applications)), ("two".to_owned(), vec!["Fresnel.app".to_owned()]));
+    assert_eq!(names(&app), ["Contents"], "the earlier contents went away");
+    assert_eq!(identity(&app), folder, "a link to the app finds the new version");
     assert_eq!(names(&scratch.folder("stage")), Vec::<String>::new(), "each install moved its staged bundle");
 }
 
-/// An app folder with no contents, from an install that stopped between its two moves,
-/// gets the new contents and keeps the fallback that it had.
+/// An app folder with no contents, from an install that stopped between its two moves.
 #[test]
 fn an_app_folder_with_no_contents_gets_the_new_contents() {
     let scratch = Scratch::new("swap-empty");
     let applications = scratch.folder("Applications");
-    swap::install(&staged(&scratch, "one"), &applications).expect("the first install");
-    swap::install(&staged(&scratch, "two"), &applications).expect("the second install");
-    std::fs::remove_dir_all(applications.join("Fresnel.app/Contents")).expect("no contents");
+    let app = swap::install(&staged(&scratch, "one"), &applications).expect("the first install");
+    std::fs::remove_dir_all(app.join("Contents")).expect("no contents");
 
-    let installed = swap::install(&staged(&scratch, "three"), &applications).expect("the install");
-    assert_eq!(installed.fallback, Some(swap::fallback_path(&applications)));
-    assert_eq!(
-        (mark(&installed.app), mark(&swap::fallback_path(&applications))),
-        ("three".to_owned(), "one".to_owned())
-    );
+    swap::install(&staged(&scratch, "two"), &applications).expect("the install");
+    assert_eq!(mark(&app), "two");
     assert_eq!(names(&scratch.folder("stage")), Vec::<String>::new());
 }
 
 #[test]
-fn an_install_that_fails_leaves_the_folder_as_it_was() {
+fn an_install_with_no_staged_bundle_leaves_the_app_as_it_was() {
     let scratch = Scratch::new("swap-failure");
     let applications = scratch.folder("Applications");
-    swap::install(&staged(&scratch, "one"), &applications).expect("the first install");
-    swap::install(&staged(&scratch, "two"), &applications).expect("the second install");
+    let app = swap::install(&staged(&scratch, "one"), &applications).expect("the first install");
 
     let absent = scratch.folder("stage").join("absent.app");
     let error = swap::install(&absent, &applications).expect_err("no staged bundle");
@@ -123,33 +106,28 @@ fn an_install_that_fails_leaves_the_folder_as_it_was() {
     let file = scratch.folder("stage").join("a-file");
     std::fs::write(&file, "x").expect("a file");
     swap::install(&file, &applications).expect_err("a file is no bundle");
-    assert_eq!(names(&applications), ["Fresnel.app", "Fresnel.app.prev"]);
-    assert_eq!(mark(&applications.join("Fresnel.app")), "two");
-    assert_eq!(mark(&swap::fallback_path(&applications)), "one");
+    assert_eq!((mark(&app), names(&applications)), ("one".to_owned(), vec!["Fresnel.app".to_owned()]));
 }
 
 #[test]
-fn an_install_whose_last_step_fails_puts_each_bundle_back() {
+fn an_install_whose_last_step_fails_puts_the_earlier_contents_back() {
     use std::os::unix::fs::PermissionsExt as _;
 
     let scratch = Scratch::new("swap-rollback");
     let applications = scratch.folder("Applications");
-    swap::install(&staged(&scratch, "one"), &applications).expect("the first install");
-    swap::install(&staged(&scratch, "two"), &applications).expect("the second install");
+    let app = swap::install(&staged(&scratch, "one"), &applications).expect("the first install");
 
-    // The staged contents cannot leave a bundle that takes no change. The step before it,
-    // the move of the installed contents to the fallback, works.
-    let three = staged(&scratch, "three");
-    let permissions = |mode| std::fs::set_permissions(&three, std::fs::Permissions::from_mode(mode));
-    permissions(0o555).expect("a folder that takes no change");
-    let error = swap::install(&three, &applications);
-    permissions(0o755).expect("the folder takes changes again");
+    // A folder that takes no change cannot get an other parent. The step before it, the move
+    // of the installed contents out of the app, works.
+    let two = staged(&scratch, "two");
+    let permissions = |mode| std::fs::set_permissions(two.join("Contents"), std::fs::Permissions::from_mode(mode));
+    permissions(0o555).expect("contents that take no change");
+    let error = swap::install(&two, &applications);
+    permissions(0o755).expect("the contents take changes again");
 
-    error.expect_err("the staged bundle did not move");
-    assert_eq!(names(&applications), ["Fresnel.app", "Fresnel.app.prev"]);
-    assert_eq!(mark(&applications.join("Fresnel.app")), "two");
-    assert_eq!(mark(&swap::fallback_path(&applications)), "one", "the older fallback is back too");
-    assert_eq!(mark(&three), "three");
+    error.expect_err("the staged contents did not move");
+    assert_eq!((mark(&app), mark(&two)), ("one".to_owned(), "two".to_owned()));
+    assert_eq!(names(&app), ["Contents"]);
 }
 
 #[test]
@@ -260,13 +238,10 @@ mod macos {
             bundle::sign(&app).expect("the signature");
             swap::install(&app, &applications).expect("the install");
         }
-        for (bundle_path, version) in
-            [(applications.join("Fresnel.app"), "0.1.1"), (swap::fallback_path(&applications), "0.1.0")]
-        {
-            bundle::verify(&bundle_path).expect("the signature of an installed bundle fits");
-            let plist = bundle_path.join("Contents/Info.plist");
-            let (_, found) = output("plutil", &["-extract", "CFBundleShortVersionString", "raw"], &plist);
-            assert_eq!(found.trim(), version);
-        }
+        let app = applications.join("Fresnel.app");
+        bundle::verify(&app).expect("the signature of an installed bundle fits");
+        let plist = app.join("Contents/Info.plist");
+        let (_, found) = output("plutil", &["-extract", "CFBundleShortVersionString", "raw"], &plist);
+        assert_eq!(found.trim(), "0.1.1");
     }
 }

@@ -42,6 +42,7 @@ use fresnel_core::net::task::Tasks;
 use fresnel_core::ops;
 
 use appearance::Appearance;
+pub use appearance::scale;
 pub(crate) use dock::{Tab, Title};
 use focus::Focus;
 use history::History;

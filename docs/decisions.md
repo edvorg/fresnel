@@ -612,11 +612,11 @@ so the format of that file is not code of this repository.
 ## The install keeps the folder of the app
 
 `cargo xtask install` makes and signs the bundle in a folder inside the destination folder.
-One rename moves the `Contents` of `Fresnel.app` into a new `Fresnel.app.prev`, and one more
-moves the new `Contents` into `Fresnel.app`. The Dock finds an app by the identity of its
-folder: after an install that renamed `Fresnel.app`, the Dock started the earlier version.
-macOS does not show `.prev` as an app. The signature is ad hoc: Apple silicon starts only
-signed code.
+One rename moves the `Contents` of `Fresnel.app` into that folder, and one more moves the new
+`Contents` into `Fresnel.app`; the earlier contents then go away, as the releases have each
+version. The Dock finds an app by the identity of its folder: after an install that renamed
+`Fresnel.app`, the Dock started the earlier version. The signature is ad hoc: Apple silicon
+starts only signed code.
 
 ## The test of the program starts itself as a child process
 
@@ -2371,3 +2371,10 @@ The light font of egui is thin next to the other apps of a Mac. The app reads th
 of the system at its start (San Francisco on macOS, Segoe UI on Windows) and puts it first in
 the proportional family; the fonts of egui stay behind it. The file is read, not carried, so
 no license applies. A view test has the fonts of egui; the README pictures have those of the Mac.
+
+## The size of the texts is a zoom of the whole window
+
+At 100 percent, the texts of 13 points looked small next to the other apps of a Mac. The setting
+`scale_percent` zooms the whole window, 115 percent by default, so the rows, the columns and the
+dialogs keep their proportions; a change of the font sizes alone would cut texts in rows of a
+fixed height. Cmd with + and - change it until the next start, and Cmd+0 goes back to the setting.

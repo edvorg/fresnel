@@ -16,7 +16,7 @@ commands:
                          no egui dependency
   install [--to <folder>]
                          build Fresnel.app and install it into /Applications or into
-                         <folder>; the earlier bundle stays as Fresnel.app.prev
+                         <folder>, in the place of the earlier one
   windows --to <folder>  build fresnel.exe with its icon and its version (on Windows)
   notices --to <folder>  write LICENSE-MIT, LICENSE-APACHE and THIRD-PARTY-LICENSES, the
                          licenses of fresnel and of the crates and the font in the program,
@@ -90,11 +90,8 @@ fn version(command: &str) -> Option<Version> {
 fn install(destination: &Path) -> ExitCode {
     let Some(version) = version("install") else { return ExitCode::FAILURE };
     match install::run(&root(), destination, &version) {
-        Ok(installed) => {
-            println!("install: {} is the new version, {version}", installed.app.display());
-            if let Some(fallback) = installed.fallback {
-                println!("install: the earlier version is {}", fallback.display());
-            }
+        Ok(app) => {
+            println!("install: {} is the new version, {version}", app.display());
             println!("install: quit a running Fresnel before the first start of the new version");
             ExitCode::SUCCESS
         }
