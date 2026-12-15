@@ -36,10 +36,18 @@ const DOCK_EDGE_FROM_RIGHT: f32 = 200.0;
 /// Drags the top edge of the dock `by` points up: the dock is then that much taller, and
 /// its tabs moved up with the edge.
 pub(crate) fn grow_dock(window: &mut Window, by: f32) {
+    put_dock_edge(window, dock_edge(window) - by);
+}
+
+/// Drags the top edge of the dock to the height `to`. The edge is then at `to`, and not only
+/// near it: the dock of egui is as tall as the pointer is far from the bottom of the window.
+/// `dock_edge` gives the edge only as near as a pixel and the font of the tabs let it, so a
+/// caller that needs the place of the edge keeps the `to` of its last drag.
+pub(crate) fn put_dock_edge(window: &mut Window, to: f32) {
     let before = dock_edge(window);
     let edge = egui::pos2(window.ctx.content_rect().right() - DOCK_EDGE_FROM_RIGHT, before);
-    move_edge(window, edge, edge - egui::vec2(0.0, by));
-    assert_dragged(window, "the top of the dock", before - dock_edge(window), by);
+    move_edge(window, edge, egui::pos2(edge.x, to));
+    assert_dragged(window, "the top of the dock", before - dock_edge(window), before - to);
 }
 
 /// The top edge of the dock, from its tabs.

@@ -16,7 +16,10 @@ use k8s_openapi::api::core::v1::Pod;
 
 use super::world::{DRAINED, PROD_EU, PROD_US, STAGING, evicted};
 use super::{MARGIN, TO_THE_END, save, target, window};
-use crate::fake::{JOB_WIDENING, Window, assert_dragged, grow_dock, move_edge, open_page, open_tab, until, widen_job};
+use crate::fake::{
+    JOB_WIDENING, Window, assert_dragged, dock_edge, grow_dock, move_edge, open_page, open_tab, put_dock_edge, until,
+    widen_job,
+};
 use crate::frame_time::wheel;
 use crate::pods::resize::drag;
 use crate::workloads::scene::{job, jobs};
@@ -190,7 +193,15 @@ fn the_cluster_overview_in_the_light_theme() {
     let page_top = window.get_by_role_and_label(Role::Label, "Cluster overview").rect().top();
     to_the_end(&mut window);
     let rise = staging_top(&window) - page_top;
-    grow_dock(&mut window, rise);
+    // The press takes the edge of the dock from as far as the grab radius, and the edge then
+    // jumps to the pointer: the first drag goes a part of the way and gives the place of the
+    // edge, and the second one puts it where the card needs it. The part that stays is a
+    // drag for egui, longer than a click.
+    let part = dock_edge(&window) - rise / 2.0;
+    put_dock_edge(&mut window, part);
+    to_the_end(&mut window);
+    let rest = staging_top(&window) - page_top;
+    put_dock_edge(&mut window, part - rest);
     to_the_end(&mut window);
     assert!((staging_top(&window) - page_top).abs() <= 1.0, "the card of staging is at the top of the page");
     let states = ["ongoing", "quiet 35 min", "resolved 07:47", "deleted"];

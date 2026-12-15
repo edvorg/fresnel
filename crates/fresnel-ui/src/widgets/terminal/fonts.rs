@@ -21,6 +21,7 @@ const BOLD: &str = "terminal bold";
 const BOLD_FACE: &str = "terminal bold face";
 const WIDE_FACE: &str = "terminal wide face";
 const SYMBOLS_FACE: &str = "terminal symbols";
+const UI_FACE: &str = "system text face";
 /// The font of the symbols that the monospace font of egui has not.
 const SYMBOLS: &[u8] = include_bytes!("../../../fonts/JetBrainsMono-Regular.ttf");
 
@@ -38,6 +39,9 @@ pub struct TerminalFonts {
     bold: Option<FontFile>,
     /// A font for the characters that the monospace font has not, such as CJK.
     wide: Option<FontFile>,
+    /// The font of the texts of the system, for each text of the views outside the terminal:
+    /// the light font of egui is thin next to the other apps of the system.
+    ui: Option<FontFile>,
 }
 
 impl TerminalFonts {
@@ -50,12 +54,16 @@ impl TerminalFonts {
             match std::fs::read(&font.path) {
                 Ok(bytes) => Some(FontFile { bytes, index: font.index }),
                 Err(error) => {
-                    problems.push(format!("the terminal has no {role} font: {}: {error}", font.path.display()));
+                    problems.push(format!("the app has no {role} font: {}: {error}", font.path.display()));
                     None
                 }
             }
         };
-        let fonts = Self { bold: read(platform::bold_font(), "bold"), wide: read(platform::wide_font(), "CJK") };
+        let fonts = Self {
+            bold: read(platform::bold_font(), "bold"),
+            wide: read(platform::wide_font(), "CJK"),
+            ui: read(platform::ui_font(), "system"),
+        };
         (fonts, problems)
     }
 }
@@ -83,6 +91,10 @@ pub fn add_fonts(ctx: &Context, fonts: TerminalFonts) {
     if let Some(file) = fonts.wide {
         let families = vec![family(REGULAR, FontPriority::Lowest), family(BOLD, FontPriority::Lowest)];
         ctx.add_font(FontInsert::new(WIDE_FACE, data(file), families));
+    }
+    if let Some(file) = fonts.ui {
+        let first = InsertFontFamily { family: FontFamily::Proportional, priority: FontPriority::Highest };
+        ctx.add_font(FontInsert::new(UI_FACE, data(file), vec![first]));
     }
 }
 

@@ -19,7 +19,7 @@ use fresnel_ui::{Clock, Shell};
 use tokio::runtime::{Builder, Runtime};
 
 pub(crate) use crate::edges::{
-    JOB_WIDENING, assert_dragged, dock_edge, drag_chosen, grow_dock, move_edge, widen_job, widen_panel,
+    JOB_WIDENING, assert_dragged, dock_edge, drag_chosen, grow_dock, move_edge, put_dock_edge, widen_job, widen_panel,
 };
 pub(crate) use crate::journal::{journal, journal_of};
 

@@ -2364,3 +2364,10 @@ which the measurement read. A recorder of events.k8s.io writes no source and a s
 client-go sends again only each 30 min: on k3s the scheduler left one 10 min unchanged. So a
 warning of the kubelet in that form stays unknown, and a newer one still takes the turn of the
 other warnings of its object.
+
+## The texts of the views have the font of the system
+
+The light font of egui is thin next to the other apps of a Mac. The app reads the text font
+of the system at its start (San Francisco on macOS, Segoe UI on Windows) and puts it first in
+the proportional family; the fonts of egui stay behind it. The file is read, not carried, so
+no license applies. A view test has the fonts of egui; the README pictures have those of the Mac.

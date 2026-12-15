@@ -9,7 +9,6 @@ use egui::accesskit::Role;
 use egui_kittest::kittest::Queryable as _;
 use fresnel_core::app::Command;
 use fresnel_core::terminal::{Options, SessionState, Terminal, TerminalRequest, TerminalView};
-use fresnel_ui::{TerminalFonts, add_terminal_fonts};
 use jiff::Timestamp;
 use k8s_openapi::api::core::v1::{Pod, Service};
 
@@ -181,12 +180,10 @@ fn opened(window: &Window) -> TerminalRequest {
 }
 
 /// A shell in the first pod of checkout-api of prod-eu: `ls`, `ps`, the addresses of the
-/// Services and the readiness endpoint, in an open session. The terminal has the fonts of
-/// the system, as the app adds them.
+/// Services and the readiness endpoint, in an open session.
 #[test]
 fn a_shell_in_a_pod() {
     let mut window = window(egui::Theme::Dark);
-    add_terminal_fonts(&window.ctx, TerminalFonts::of_system().0);
     let pod = first_pod(&window, PROD_EU.name, CHECKOUT.name);
     let name = pod.metadata.name.clone().unwrap_or_default();
     open(&mut window, "Pods", &name);

@@ -46,10 +46,12 @@ const TO_THE_END: f32 = -2000.0;
 const DOCK_GROWTH: f32 = 45.0;
 
 /// The window of the app with the world of the showcase. The keys show with the names of a
-/// Mac, as the README tells them.
+/// Mac, as the README tells them, and the texts have the fonts of the system, as the app
+/// adds them.
 fn window(theme: egui::Theme) -> Window {
     let mut window = window_with(clusters::world(), theme, SCALE);
     window.ctx.set_os(egui::os::OperatingSystem::Mac);
+    fresnel_ui::add_terminal_fonts(&window.ctx, fresnel_ui::TerminalFonts::of_system().0);
     window.set_size(SIZE + egui::Vec2::splat(2.0 * MARGIN));
     window.run();
     grow_dock(&mut window, DOCK_GROWTH);

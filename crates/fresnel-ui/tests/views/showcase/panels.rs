@@ -8,7 +8,8 @@ use std::time::{Duration, Instant};
 
 use egui::accesskit::Role;
 use egui::{Key, Modifiers};
-use egui_kittest::kittest::Queryable as _;
+use egui_kittest::Node;
+use egui_kittest::kittest::{NodeT as _, Queryable as _};
 use fresnel_core::cluster::ClusterId;
 use fresnel_core::keys::{KeyKind, Place, Target};
 use fresnel_core::kinds::Kind;
@@ -76,12 +77,23 @@ pub(super) fn scroll_panel_to(window: &mut Window, heading: &str) {
     assert!((top(window) - first).abs() <= 1.0, "{heading} at the top of the panel");
 }
 
-/// The tops of the labels of the panel that the top edge of its scroll area cuts.
+/// The identities of the nodes that hold a node, from the nearest one to the window.
+fn holders(node: Node<'_>) -> Vec<impl PartialEq> {
+    std::iter::successors(node.parent(), Node::parent).map(|holder| holder.accesskit_node().id()).collect()
+}
+
+/// The tops of the labels of the panel that the top edge of its scroll area cuts. The panel
+/// is the nearest node that holds its tabs and its first section. A place right of its left
+/// edge does not tell its labels: the table has cells there too, which the panel covers, and
+/// a wider font moved a column of them under the tabs.
 fn cut_at_top(window: &Window, first: f32) -> Vec<f32> {
-    let (edge, tabs) = (first - PANEL_MARGIN, window.get_by_role_and_label(Role::Button, "Overview").rect());
-    let labels = window.query_all_by_role(Role::Label).map(|label| label.rect());
-    let in_panel = |label: &egui::Rect| label.left() > tabs.left() - PANEL_MARGIN;
-    let cut = labels.filter(|label| in_panel(label) && label.top() < edge - NEAR && label.bottom() > edge + NEAR);
+    let edge = first - PANEL_MARGIN;
+    let of_tabs = holders(window.get_by_role_and_label(Role::Button, "Overview"));
+    let of_section = holders(window.get_by_label("METADATA"));
+    let panel = of_section.into_iter().find(|holder| of_tabs.contains(holder)).expect("the node of the panel");
+    let labels = window.query_all_by_role(Role::Label).filter(|label| holders(*label).contains(&panel));
+    let rects = labels.map(|label| label.rect());
+    let cut = rects.filter(|label| label.top() < edge - NEAR && label.bottom() > edge + NEAR);
     cut.map(|label| label.top()).collect()
 }
 

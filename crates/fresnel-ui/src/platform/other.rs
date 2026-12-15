@@ -2,6 +2,10 @@
 
 use super::SystemFont;
 
+pub(crate) fn ui_font() -> Option<SystemFont> {
+    None
+}
+
 pub(crate) fn bold_font() -> Option<SystemFont> {
     None
 }
