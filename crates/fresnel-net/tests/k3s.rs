@@ -10,7 +10,7 @@
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime};
 
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
@@ -306,14 +306,20 @@ async fn a_token_that_a_real_kube_apiserver_refuses_shows_as_refused_and_costs_n
 
     // The plugin runs again after 2 s and after 4 s more. After the third refusal, the
     // next run is 8 s away, and each channel waits for it on an open connection.
-    until(&cluster, "the third refusal", |status| refusals(status) == 3).await;
+    let third = until(&cluster, "the third refusal", |status| refusals(status) == 3).await;
+    let credential = third.credential.expect("a credential");
+    assert_eq!(credential.plugin_runs, 4, "one run for each refusal");
+    let CredentialState::Failed { next_attempt, .. } = credential.state else { panic!("{credential:?}") };
     until(&cluster, "each channel waits for a token", |status| {
         first_channels(status).iter().all(|channel| channel.state == ChannelState::WaitsForToken)
     })
     .await;
+    // The channels of a slow runner take some seconds of the pause, so the look ends with the
+    // pause and not after a fixed time: after it, the next run of the plugin is correct.
     let accepted = proxy.counters().accepted;
-    tokio::time::sleep(Duration::from_secs(5)).await;
+    let rest = next_attempt.duration_since(SystemTime::now()).unwrap_or_default();
+    tokio::time::sleep(rest.saturating_sub(Duration::from_secs(1))).await;
     assert_eq!(proxy.counters().accepted, accepted, "a channel connected again while the cluster has no token");
-    assert_eq!(cluster.status().credential.expect("a credential").plugin_runs, 4, "one run for each refusal");
+    assert_eq!(cluster.status().credential.expect("a credential").plugin_runs, 4, "a run in the pause");
     assert_eq!(proxy.task_failures(), Vec::<String>::new());
 }
