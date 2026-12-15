@@ -18,7 +18,7 @@ use tokio::time::Instant;
 
 use crate::changes::Changed;
 use crate::connect::Effort;
-use crate::signal::{Listener, Signal};
+use crate::signal::{Cause, Listener, Signal};
 
 /// The connects of a cluster in an outage. Each number is a first value.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -74,6 +74,29 @@ pub(crate) struct Outage {
     changed: Changed,
 }
 
+/// What one channel hears of the signal and of the rounds. It keeps its place between two
+/// waits: a round that an other channel starts while this one ends a connect and starts its
+/// pause ends that pause. A place for each wait lost such a round, and the channel waited its
+/// full pause on a network that was back.
+#[derive(Debug)]
+pub(super) struct Waits {
+    listener: Listener,
+    rounds: watch::Receiver<u64>,
+}
+
+impl Waits {
+    /// Waits for the next raise of the signal, with no look at the rounds.
+    pub(super) async fn raised(&mut self) -> Cause {
+        self.listener.raised().await
+    }
+
+    /// Forgets the rounds so far. A round in the life of a connection tells nothing of the
+    /// connect after it.
+    pub(super) fn forget_rounds(&mut self) {
+        self.rounds.mark_unchanged();
+    }
+}
+
 struct State {
     /// The start of the first connect that failed after the last one that worked, in the
     /// clock of the runtime and in the wall clock. `None` with no outage.
@@ -101,6 +124,11 @@ impl Outage {
         let state = State { since: None, worked: None, last_turn: None, last_round: None, signal: signal.listen() };
         let (ends, rounds) = (watch::Sender::new(0), watch::Sender::new(0));
         Self { settings, state: Mutex::new(state), ends, rounds, changed }
+    }
+
+    /// The waits of one channel.
+    pub(super) fn waits(&self, signal: &Signal) -> Waits {
+        Waits { listener: signal.listen(), rounds: self.rounds.subscribe() }
     }
 
     /// A connect that started at `started` failed. The first one that started after the last
@@ -139,13 +167,13 @@ impl Outage {
     /// Waits before the next connect of a channel and gives the effort of that connect.
     /// `own` is the pause of the channel itself, for the first part of an outage. `show`
     /// gets each wait, for the state of the channel.
-    pub(super) async fn pause(&self, listener: &mut Listener, own: Duration, show: impl Fn(Duration)) -> Effort {
+    pub(super) async fn pause(&self, waits: &mut Waits, own: Duration, show: impl Fn(Duration)) -> Effort {
         // The receiver comes first, so that an end after the checks below ends the wait.
         let mut ends = self.ends.subscribe();
         let paced = self.state().is_paced(&self.settings);
         if !paced {
             show(own);
-            if self.woken(listener, &mut ends, own).await {
+            if self.woken(waits, &mut ends, own).await {
                 return Effort::Race;
             }
         }
@@ -155,30 +183,29 @@ impl Outage {
         };
         let wait = turn.saturating_duration_since(Instant::now());
         show(wait);
-        if self.woken(listener, &mut ends, wait).await { Effort::Race } else { Effort::Single }
+        if self.woken(waits, &mut ends, wait).await { Effort::Race } else { Effort::Single }
     }
 
     /// Sleeps for `pause`. True when a round or the end of the outage ended the sleep early.
-    async fn woken(&self, listener: &mut Listener, ends: &mut watch::Receiver<u64>, pause: Duration) -> bool {
+    async fn woken(&self, waits: &mut Waits, ends: &mut watch::Receiver<u64>, pause: Duration) -> bool {
         tokio::select! {
-            () = self.round(listener) => true,
+            () = self.round(waits) => true,
             Ok(()) = ends.changed() => true,
             () = tokio::time::sleep(pause) => false,
         }
     }
 
-    /// Waits for the next round of the cluster. The `listener` of the channel hears each
-    /// raise, and a raise that starts no round does not end the wait.
-    pub(super) async fn round(&self, listener: &mut Listener) {
-        // The receiver comes first, so that a round that an other channel starts after this
-        // point ends the wait.
-        let mut rounds = self.rounds.subscribe();
+    /// Waits for the next round of the cluster. The channel hears each raise, and a raise
+    /// that starts no round does not end the wait.
+    pub(super) async fn round(&self, waits: &mut Waits) {
         loop {
             tokio::select! {
-                _cause = listener.raised() => if self.heard() {
+                _cause = waits.listener.raised() => if self.heard() {
+                    // The round of this channel is not one more round for it.
+                    waits.forget_rounds();
                     return;
                 },
-                Ok(()) = rounds.changed() => return,
+                Ok(()) = waits.rounds.changed() => return,
             }
         }
     }

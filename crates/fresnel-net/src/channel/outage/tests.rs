@@ -27,7 +27,7 @@ async fn outage_since(signal: &Signal, ago: Duration) -> Outage {
 /// race and 3 s for one attempt. A round starts the connect again as a race, as the driver
 /// does. Gives the start and the effort of each connect.
 async fn held_channel(outage: &Outage, signal: &Signal, end: Instant) -> Vec<(Instant, Effort)> {
-    let (mut listener, backoff) = (signal.listen(), ChannelSettings::for_watches().backoff);
+    let (mut waits, backoff) = (outage.waits(signal), ChannelSettings::for_watches().backoff);
     let (mut connects, mut effort) = (Vec::new(), Effort::Race);
     for failures in 1.. {
         let started = Instant::now();
@@ -39,9 +39,9 @@ async fn held_channel(outage: &Outage, signal: &Signal, end: Instant) -> Vec<(In
         effort = tokio::select! {
             () = sleep(held) => {
                 outage.failed(started);
-                outage.pause(&mut listener, backoff.pause(failures, 0), |_| {}).await
+                outage.pause(&mut waits, backoff.pause(failures, 0), |_| {}).await
             }
-            () = outage.round(&mut listener) => Effort::Race,
+            () = outage.round(&mut waits) => Effort::Race,
         };
     }
     connects
@@ -137,7 +137,7 @@ async fn a_turn_longer_than_the_clock_can_hold_waits_and_does_not_panic() {
     let outage = Outage::new(settings, &signal, Changed::new());
     outage.failed(Instant::now());
     sleep(70 * SECOND).await;
-    let (mut first, mut second) = (signal.listen(), signal.listen());
+    let (mut first, mut second) = (outage.waits(&signal), outage.waits(&signal));
     assert_eq!(outage.pause(&mut first, 3 * SECOND, |_| {}).await, Effort::Single, "the first turn is now");
 
     let shown = RefCell::new(Vec::new());
@@ -182,7 +182,7 @@ async fn a_raise_after_a_calm_time_starts_a_round_at_once() {
 async fn a_signal_ends_each_wait_for_a_turn_and_the_turns_start_again() {
     let signal = Signal::new();
     let outage = outage_since(&signal, 70 * SECOND).await;
-    let (mut first, mut second, mut third) = (signal.listen(), signal.listen(), signal.listen());
+    let (mut first, mut second, mut third) = (outage.waits(&signal), outage.waits(&signal), outage.waits(&signal));
     assert_eq!(outage.pause(&mut first, 3 * SECOND, |_| {}).await, Effort::Single, "the first turn is now");
 
     let started = Instant::now();
@@ -200,17 +200,36 @@ async fn a_signal_ends_each_wait_for_a_turn_and_the_turns_start_again() {
 
     // The race after the signal tested the path. No turn from before the signal holds
     // the next one back: it comes one spacing later, not three.
-    let mut fresh = signal.listen();
+    let mut fresh = outage.waits(&signal);
     let started = Instant::now();
     assert_eq!(outage.pause(&mut fresh, 3 * SECOND, |_| {}).await, Effort::Single);
     assert!((4 * SECOND..=6 * SECOND).contains(&started.elapsed()), "{:?}", started.elapsed());
+}
+
+/// The network comes back while one channel ends its connect: an other channel hears the raise
+/// and starts the round before the first one starts its pause.
+#[tokio::test(start_paused = true)]
+async fn a_round_between_a_connect_and_its_pause_ends_the_pause() {
+    let signal = Signal::new();
+    let outage = outage(&signal);
+    let (mut late, mut other) = (outage.waits(&signal), outage.waits(&signal));
+    assert!(timeout(SECOND, outage.round(&mut late)).await.is_err(), "the connect ends with no round");
+    signal.raise(Cause::NetworkChange);
+    outage.round(&mut other).await;
+
+    let (started, long) = (Instant::now(), 600 * SECOND);
+    assert_eq!(outage.pause(&mut late, long, |_| {}).await, Effort::Race);
+    assert_eq!(started.elapsed(), Duration::ZERO, "the round ends the pause");
+    for waits in [&mut late, &mut other] {
+        assert!(timeout(SECOND, outage.pause(waits, long, |_| {})).await.is_err(), "one round ends one pause");
+    }
 }
 
 #[tokio::test(start_paused = true)]
 async fn a_connect_that_works_ends_the_outage_and_each_wait() {
     let signal = Signal::new();
     let outage = outage_since(&signal, 70 * SECOND).await;
-    let (mut first, mut second) = (signal.listen(), signal.listen());
+    let (mut first, mut second) = (outage.waits(&signal), outage.waits(&signal));
     assert_eq!(outage.pause(&mut first, 3 * SECOND, |_| {}).await, Effort::Single);
 
     let started = Instant::now();

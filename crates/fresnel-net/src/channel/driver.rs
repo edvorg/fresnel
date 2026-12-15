@@ -20,14 +20,13 @@ use tokio::time::{Instant, MissedTickBehavior, interval_at, timeout};
 
 use super::connection::{Connection, End};
 use super::link::Sender;
-use super::outage::Outage;
+use super::outage::{Outage, Waits};
 use super::state::ChannelState;
 use super::{Parts, Shared};
 use crate::connect::dial::Protocol;
 use crate::connect::{Dial, Effort};
 use crate::error::NetError;
 use crate::light::LightRequests;
-use crate::signal::Listener;
 
 /// Old connections with open streams that the task keeps after GOAWAY. More than this is
 /// a server that sends GOAWAY again and again. The streams of each old connection then
@@ -64,7 +63,7 @@ pub(super) struct Driver {
     shared: Arc<Shared>,
     dial: Arc<dyn Dial>,
     light: Arc<dyn LightRequests>,
-    listener: Listener,
+    waits: Waits,
     outage: Arc<Outage>,
     /// Failures in sequence: connects that failed and connections that were lost early.
     failures: u32,
@@ -105,7 +104,7 @@ impl Driver {
             shared,
             dial: Arc::clone(&parts.dial),
             light: Arc::clone(&parts.light),
-            listener: parts.signal.listen(),
+            waits: parts.outage.waits(&parts.signal),
             outage: Arc::clone(&parts.outage),
             failures: 0,
             generation,
@@ -132,6 +131,7 @@ impl Driver {
                 }
             };
             let (ended, stable) = draining.during(self.serve(sender, &mut connection)).await;
+            self.waits.forget_rounds();
             self.shared.link.lost();
             let reason = match ended {
                 Ended::Retired => continue,
@@ -169,7 +169,7 @@ impl Driver {
         let dialed = loop {
             tokio::select! {
                 connected = self.dial.dial(Protocol::Http2, effort) => break connected,
-                () = self.outage.round(&mut self.listener) => effort = Effort::Race,
+                () = self.outage.round(&mut self.waits) => effort = Effort::Race,
             }
         };
         let connected = match dialed {
@@ -197,7 +197,7 @@ impl Driver {
         let own = self.shared.settings.backoff.pause(failures, fastrand::u32(..));
         // A round of the signal and a channel that connects end the pause.
         let show = |pause| status.enter(ChannelState::Backoff { failures, pause });
-        self.outage.pause(&mut self.listener, own, show).await
+        self.outage.pause(&mut self.waits, own, show).await
     }
 
     /// Serves one connection to its end. Gives the end, and whether the connection was live
@@ -255,7 +255,7 @@ impl Driver {
                 // no token, only the ping tests it. A request in progress that ends in the
                 // limit of a test is the test: a new one each raise would keep a silent
                 // connection open until the ping, as the detectors can raise each 2 s.
-                _cause = self.listener.raised() => {
+                _cause = self.waits.raised() => {
                     let in_time = check.as_ref().is_some_and(|check| check.left() <= settings.test_limit);
                     if !in_time && let Some(test) = self.check(&sender, settings.test_limit) {
                         check = Some(test);
